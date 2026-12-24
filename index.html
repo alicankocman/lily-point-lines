@@ -1,23 +1,26 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="tr">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Lily Point-Lines</title>
+<title>Ay Işığında Zambaklar ve Kelebekler</title>
+<meta name="claude:search" content="Geceden gündüze dönen bir deniz manzarası önünde nokta ve çizgilerden oluşan üç boyutlu mavi zambaklar, yapraklara konup havalanan kelebekler ve ateş böcekleri. Dokununca kelebekler havalanır, boşluk tuşu zamanı durdurur.">
 <style>
-  html,body{
-    margin:0;height:100%;overflow:hidden;
-    background:
-      radial-gradient(ellipse 90% 55% at 50% 18%, #2a4a7a 0%, transparent 62%),
-      radial-gradient(ellipse 70% 45% at 88% 72%, rgba(36, 58, 98, 0.55) 0%, transparent 55%),
-      radial-gradient(ellipse 65% 50% at 8% 65%, rgba(28, 44, 72, 0.45) 0%, transparent 50%),
-      linear-gradient(168deg, #121c32 0%, #0a1020 42%, #060910 100%);
-  }
+  html,body{margin:0;height:100%;overflow:hidden;background:#060a18}
   canvas{position:fixed;inset:0;width:100%;height:100%;display:block}
+  #bloom{filter:blur(9px) saturate(1.3);mix-blend-mode:screen;opacity:.55;pointer-events:none}
+  #fx,#front{pointer-events:none}
+  #gl{touch-action:none;cursor:pointer}
 </style>
 </head>
 <body>
+<canvas id="bg"></canvas>
+<canvas id="sea"></canvas>
+<canvas id="pads"></canvas>
 <canvas id="gl"></canvas>
+<canvas id="front"></canvas>
+<canvas id="bloom"></canvas>
+<canvas id="fx"></canvas>
 <script>
 
 const TAU = Math.PI * 2;
@@ -35,7 +38,8 @@ const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a
 const LIGHT = norm([-0.35, 0.55, 0.78]);
 
 const PTS = [], HAIR = [], CONN = [];
-const surfSamples = [];               
+const surfSamples = [];
+const perchCand = [];               
 function put(arr, p, c, v, seed, flag) { arr.push(p[0], p[1], p[2], c[0], c[1], c[2], v[0], v[1], v[2], seed, flag); }
 
 function frame(center, axis) {
@@ -126,6 +130,7 @@ function addPetal(fr, o, mode, nPts, nHair) {
     c = [Math.min(1, c[0] * sh), Math.min(1, c[1] * sh), Math.min(1, c[2] * sh)];
     put(PTS, W, c, [0, 0, 0], rand(), 0);
     if (i % 14 === 0) surfSamples.push(W);
+    if (mode === 'lily' && front && u > 0.5 && u < 0.86 && av < 0.45 && n[2] > 0.35 && i % 23 === 0) perchCand.push({ p: W, n });
   }
   for (let i = 0; i < nHair; i++) {
     const u = 0.06 + 0.94 * Math.pow(rand(), 0.8), v = rand() < 0.5 ? -1 : 1;
@@ -264,7 +269,7 @@ buildScene();
 
 const VS = `
 attribute vec3 aPos, aCol, aVec; attribute vec2 aSF;
-uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair;
+uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uAlpha, uBias, uHair, uShift;
 varying vec4 vC;
 vec3 flow(vec3 p, float t){
   return vec3(
@@ -275,15 +280,17 @@ vec3 flow(vec3 p, float t){
 void main(){
   float s = aSF.x, tip = aSF.y;
   vec3 p = aPos;
-  p += 0.045 * flow(p, uT);                                   // slow breathing wobble
-  p += 0.012 * flow(p*3.7 + 4.0, uT*1.9);                     // finer ripple over the surface
-  p += 0.0035 * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));  // grain shimmer
+  float anchor = smoothstep(-2.5, 0.6, aPos.y);                // kök sabit kalır
+  p += 0.045 * anchor * flow(p, uT);                                   // slow breathing wobble
+  p += 0.012 * anchor * flow(p*3.7 + 4.0, uT*1.9);                     // finer ripple over the surface
+  p += 0.0035 * anchor * vec3(sin(uT*2.3 + s*90.0), cos(uT*2.9 + s*70.0), sin(uT*1.7 + s*50.0));  // grain shimmer
   vec3 hv = aVec * uHair * (0.7 + 0.5*sin(uT*1.4 + s*40.0));
   hv += length(aVec) * 0.4 * vec3(sin(uT*2.1 + s*61.0), cos(uT*1.7 + s*47.0), sin(uT*1.3 + s*29.0));
   p += tip * hv;
-  vec3 q = uR * p;
+  vec3 piv = vec3(0.12, 0.0, -0.35);
+  vec3 q = uR * (p - piv) + piv;
   float w = 6.0 - q.z;
-  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF, (-q.z*0.15 - uBias)*w, w);
+  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF + uShift*w, (-q.z*0.15 - uBias)*w, w);
   gl_PointSize = uPs * 6.0 / w;
   vC = vec4(aCol, uAlpha * (1.0 - 0.45*tip));
 }`;
@@ -318,10 +325,618 @@ addEventListener('pointermove', e => { mouse.tx = e.clientX / W * 2 - 1; mouse.t
 let paused = false, t = 0, last = performance.now();
 addEventListener('keydown', e => { if (e.key === ' ') { paused = !paused; e.preventDefault(); } });
 
+// dar ekranda genişliğe, yatay ekranda yüksekliğe göre sığdır
+function fitF(asp) { return Math.min(2.45, 6 * asp / 1.85); }
+// dar ekranda çiçeği aşağı al: kökü hep ön plandaki suda dursun
+function shiftY(asp) { return Math.min(0, -0.85 + 2.28 * fitF(asp) / 6.35); }
+/* ---------- arka plan: ay ışığında göl ---------- */
+const bg = document.getElementById('bg'), bx = bg.getContext('2d');
+const fx = document.getElementById('fx'), fc = fx.getContext('2d');
+const bloom = document.getElementById('bloom'), bl = bloom.getContext('2d');
+const still = document.createElement('canvas'), sx2 = still.getContext('2d');
+const [dawnSky, daySky, landN, landW, landD] = Array.from({ length: 5 }, () => document.createElement('canvas'));
+let moonImg = null;
+const aur = document.createElement('canvas'), ax2 = aur.getContext('2d');
+let seed2 = 7; const r2 = () => (seed2 = (seed2 * 16807) % 2147483647) / 2147483647;
+let twinkles = [], moon = { x: 0, y: 0, r: 0 }, horizon = 0, sizedFor = '';
+
+function glowDot(c, x, y, r, col, a) {
+  const g = c.createRadialGradient(x, y, 0, x, y, r);
+  g.addColorStop(0, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+  c.fillStyle = g; c.fillRect(x - r, y - r, r * 2, r * 2);
+}
+// Ay yüzeyi: denizler, kraterler, ışın izleri ve kenar kararması
+function makeMoon(d) {
+  const c = document.createElement('canvas'); c.width = c.height = d;
+  const g = c.getContext('2d'), img = g.createImageData(d, d), R = d / 2 - 1;
+  const hash = (x, y) => { let n = Math.imul(x, 374761393) + Math.imul(y, 668265263); n = Math.imul(n ^ (n >>> 13), 1274126177); return ((n ^ (n >>> 16)) >>> 0) / 4294967296; };
+  const noise = (x, y) => {
+    const i = Math.floor(x), j = Math.floor(y), u = smooth(0, 1, x - i), v = smooth(0, 1, y - j);
+    const a = hash(i, j), b = hash(i + 1, j), e = hash(i, j + 1), f = hash(i + 1, j + 1);
+    return a + (b - a) * u + (e - a) * v + (a - b - e + f) * u * v;
+  };
+  const fbm = (x, y) => { let s = 0, a = 0.5; for (let k = 0; k < 5; k++) { s += a * noise(x, y); x = x * 2.03 + 11.7; y = y * 2.03 + 5.3; a *= 0.5; } return s; };
+  // [x, y, yarıçap x, yarıçap y, koyuluk] : yakın yüzdeki denizlerin yaklaşık yerleri
+  const maria = [[-.27,-.45,.29,.23,1], [.19,-.40,.18,.17,.95], [.35,-.14,.21,.18,1], [.70,-.25,.11,.14,1], [.58,.08,.15,.20,.85], [.40,.24,.11,.13,.75],
+    [-.62,-.10,.26,.42,.8], [-.40,.12,.20,.18,.7], [-.14,.36,.19,.14,.8], [-.47,.42,.10,.10,.9], [.02,-.10,.12,.10,.6], [-.05,-.74,.42,.08,.65]];
+  const craters = []; let q = 99; const rr = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 260; i++) craters.push([rr() * 2 - 1, rr() * 2 - 1, 0.008 + Math.pow(rr(), 4) * 0.075]);
+  for (let py = 0; py < d; py++) for (let px = 0; px < d; px++) {
+    const x = (px + 0.5 - d / 2) / R, y = (py + 0.5 - d / 2) / R, rad = Math.hypot(x, y);
+    const alpha = clamp((1 - rad) * R + 0.5);
+    if (!alpha) continue;
+    const wx = x + (fbm(x * 4 + 3, y * 4) - 0.5) * 0.28, wy = y + (fbm(x * 4, y * 4 + 9) - 0.5) * 0.28;
+    let sea = 0;
+    for (const m of maria) sea = Math.max(sea, m[4] * (1 - smooth(0.65, 1.25, Math.hypot((wx - m[0]) / m[2], (wy - m[1]) / m[3]))));
+    let v = 0.86 + (fbm(x * 7, y * 7) - 0.5) * 0.34 + (fbm(x * 28, y * 28) - 0.5) * 0.2;
+    v -= sea * (0.31 + (fbm(x * 9 + 20, y * 9) - 0.5) * 0.22);
+    for (const k of craters) {
+      const dx = x - k[0], dy = y - k[1];
+      if (Math.abs(dx) > k[2] * 1.5 || Math.abs(dy) > k[2] * 1.5) continue;
+      const t = Math.hypot(dx, dy) / k[2];
+      if (t < 1.5) v += (Math.exp(-(t - 1) * (t - 1) * 18) * (0.07 - 0.09 * (dx + dy) / k[2]) - (t < 0.8 ? 0.035 : 0)) * (1 - sea * 0.6);
+    }
+    // Tycho ve Kopernik kraterlerinin parlak ışınları
+    for (const [cx, cy, len, pow] of [[-.08, .70, 1.25, .17], [-.32, -.14, .38, .12], [-.66, -.14, .22, .14]]) {
+      const dx = x - cx, dy = y - cy, l = Math.hypot(dx, dy), ang = Math.atan2(dy, dx);
+      const ray = Math.pow(noise(ang * 9 + cx * 40, 0.5), 4);
+      v += pow * (ray * (1 - smooth(0.1, len, l)) * 1.5 + Math.exp(-l * l / 0.0012));
+    }
+    v *= 0.72 + 0.28 * Math.pow(Math.max(0, 1 - rad * rad), 0.35);
+    v = clamp((v - 0.5) * 1.18 + 0.53);
+    const o = (py * d + px) * 4;
+    img.data[o] = 255 * v; img.data[o + 1] = 249 * v; img.data[o + 2] = (236 + sea * 8) * v; img.data[o + 3] = 255 * alpha;
+  }
+  g.putImageData(img, 0, 0);
+  return c;
+}
+function paintStill() {
+  seed2 = 20261224;
+  const w = W, h = H, m = Math.min(w, h);
+  for (const c of [bg, still, fx]) { c.width = w * DPR; c.height = h * DPR; }
+  aur.width = 240; aur.height = 150; bloom.width = Math.max(1, w / 5 | 0); bloom.height = Math.max(1, h / 5 | 0);
+  sx2.setTransform(DPR, 0, 0, DPR, 0, 0); fc.setTransform(DPR, 0, 0, DPR, 0, 0);
+  horizon = h * 0.74;
+  moon = { x: w * 0.8, y: h * 0.17, r: Math.max(22, Math.min(m * 0.075, 70)) };
+  still.width = (w + 2 * margin()) * DPR; sx2.setTransform(DPR, 0, 0, DPR, margin() * DPR, 0);
+  // samanyolu: çok sönük, sık yıldızlar ve karanlık toz şeritleri
+  const band = u => h * 0.54 - u * h * 0.50;
+  for (let i = 0; i < 70; i++) {
+    const u = r2(), x = -margin() + u * (w + 2 * margin()), y = band(u) + (r2() - 0.5) * h * 0.07;
+    glowDot(sx2, x, y, m * (0.04 + r2() * 0.08), '150,160,200', 0.035);
+  }
+  for (let i = 0; i < w * h / 130; i++) {
+    const u = r2(), off = (r2() + r2() + r2() - 1.5) * h * 0.13;
+    const lane = Math.abs(off - h * 0.012 * Math.sin(u * 17) - h * 0.008 * Math.sin(u * 41)) < h * 0.014;
+    if (lane && r2() < 0.85) continue;
+    sx2.fillStyle = `rgba(205,212,240,${0.05 + r2() * r2() * 0.3})`; sx2.fillRect(-margin() + u * (w + 2 * margin()), band(u) + off, 0.7, 0.7);
+  }
+  // yıldızlar: çoğu sönük, pek azı parlak; rengi sıcaklığa göre
+  twinkles = [];
+  const temps = ['175,200,255', '210,224,255', '248,248,255', '255,244,232', '255,224,190', '255,204,160'];
+  for (let i = 0; i < w * h / 420; i++) {
+    const x = -margin() + r2() * (w + 2 * margin()), y = r2() * horizon * 0.97, mag = Math.pow(r2(), 7);
+    const dim = 1 - smooth(0.6, 1, y / horizon) * 0.75; // ufka yakın atmosfer soldurur
+    const s = 0.3 + mag * 0.95, a = (0.14 + 0.86 * Math.pow(mag, 0.45) + r2() * 0.12) * dim;
+    const col = temps[Math.min(5, (r2() + r2()) * 3 | 0)];
+    if (mag > 0.6) glowDot(sx2, x, y, s * 3.5, col, 0.22 * dim);
+    sx2.fillStyle = `rgba(${col},${Math.min(1, a)})`; sx2.beginPath(); sx2.arc(x, y, s, 0, TAU); sx2.fill();
+    if (mag > 0.15) twinkles.push({ x, y, s, col, dim, ph: r2() * TAU, sp: 2 + r2() * 5 });
+  }
+}
+// kamera: bakış yana kaydıkça uzaktakiler daha çok yer değiştirir
+let camAy = 0;
+const margin = () => H * 0.18;
+const camShift = k => -camAy * H * 0.5 * k;
+// gün döngüsü (saniye cinsinden tam tur) ve renk durakları
+const DAY_LEN = 180;
+const rgb = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+const look = (sky, hills, haze, garden, deep, cloud, day, warm, night) => ({ sky: sky.map(rgb), hills: hills.map(rgb), haze: rgb(haze), garden: rgb(garden), deep: rgb(deep), cloud: rgb(cloud), day, warm, night });
+const NIGHT = look(['#04061a', '#0c1540', '#26306a', '#6a5a92'], ['#38386e', '#222654', '#121738'], '#968cd2', '#212657', '#020612', '#46528c', 0, 0, 1);
+const BLUE = look(['#0b1440', '#1f2f6e', '#47508f', '#8b6a9e'], ['#4c447a', '#30305e', '#1a1c40'], '#ab90c8', '#3c376b', '#090b22', '#6c609c', 0, 0.3, 0.6);
+const ROSE = look(['#27336f', '#6a5c9a', '#d4809a', '#ffb58a'], ['#8a5482', '#5b3566', '#32204a'], '#ffa296', '#9e6180', '#1f122b', '#ff9ea6', 0.15, 1, 0.12);
+const GOLD = look(['#4a72b4', '#96a6cc', '#ffc39a', '#ffe0a0'], ['#8c7f9c', '#566272', '#2e403f'], '#ffd2aa', '#bd9aa0', '#182a3c', '#ffd8c0', 0.6, 0.55, 0);
+const NOON = look(['#3f86d0', '#74b6e6', '#bfe0f2', '#ffe9c6'], ['#7fa6bc', '#4f8272', '#2c5a42'], '#e6f0f5', '#a8c9db', '#042b45', '#ffffff', 1, 0, 0);
+const SUNSET = look(['#35397a', '#8b5590', '#f0766e', '#ffb066'], ['#84486e', '#552c58', '#2e1a40'], '#ff9678', '#9a5270', '#230f28', '#ff8c88', 0.12, 1, 0.12);
+const DUSK = look(['#121b50', '#33336f', '#6b4f8c', '#b06a86'], ['#544074', '#352c5a', '#1c183c'], '#be82b4', '#4a3668', '#0d0a24', '#8a5c90', 0, 0.45, 0.6);
+const KEYS = [[0, NIGHT], [0.28, NIGHT], [0.35, BLUE], [0.42, ROSE], [0.49, GOLD], [0.57, NOON], [0.69, NOON], [0.76, GOLD], [0.83, SUNSET], [0.90, DUSK], [0.97, NIGHT], [1, NIGHT]];
+let dayness = 0;
+function blend(a, b, t) {
+  if (typeof a === 'number') return a + (b - a) * t;
+  if (Array.isArray(a)) return a.map((v, i) => blend(v, b[i], t));
+  return Object.fromEntries(Object.keys(a).map(k => [k, blend(a[k], b[k], t)]));
+}
+function phase(t) {
+  const p = (t / DAY_LEN + 0.2) % 1;
+  let i = 1; while (p > KEYS[i][0]) i++;
+  return { p, ...blend(KEYS[i - 1][1], KEYS[i][1], (p - KEYS[i - 1][0]) / (KEYS[i][0] - KEYS[i - 1][0])) };
+}
+const css = (c, a = 1) => `rgba(${c[0] | 0},${c[1] | 0},${c[2] | 0},${a})`;
+function drawHills(ph) {
+  const w = W, h = H, dx = camShift(1), m = margin();
+  [[0.17, 0.9, 1, 4], [0.11, 1.7, 2.6, 0.7], [0.055, 3.1, 5.1, 2.2]].forEach(([amp, f, p1, p2], k) => {
+    const off = dx * (1 - k * 0.12);
+    const g = bx.createLinearGradient(0, horizon - h * amp, 0, horizon);
+    g.addColorStop(0, css(ph.hills[k])); g.addColorStop(1, css(mix3(ph.hills[k], ph.haze, 0.3 - k * 0.07)));
+    bx.fillStyle = g; bx.beginPath(); bx.moveTo(-m + off, horizon);
+    for (let x = -m; x <= w + m + 4; x += 4) {
+      const u = x / Math.max(w, 700) * f * TAU;
+      bx.lineTo(x + off, horizon - h * amp * (0.55 + 0.25 * Math.sin(u + p1) + 0.14 * Math.sin(u * 2.7 + p2) + 0.06 * Math.sin(u * 7.3 + p1 * p2)));
+    }
+    bx.lineTo(w + m + off, horizon); bx.fill();
+  });
+  bx.fillStyle = css(ph.hills[2]); bx.fillRect(0, horizon - 1, w, h - horizon + 1);
+}
+function drawBackground(t) {
+  const key = W + 'x' + H + 'x' + DPR;
+  if (key !== sizedFor) { sizedFor = key; paintStill(); }
+  const ph = phase(t); dayness = ph.day;
+  bx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  const sg0 = bx.createLinearGradient(0, 0, 0, horizon);
+  [0, 0.45, 0.8, 1].forEach((p, i) => sg0.addColorStop(p, css(ph.sky[i])));
+  bx.fillStyle = sg0; bx.fillRect(0, 0, W, H);
+  if (ph.night > 0.003) { bx.globalAlpha = ph.night; bx.drawImage(still, -margin() + camShift(1.2), 0, W + 2 * margin(), H); bx.globalAlpha = 1; }
+  // kuzey ışıkları
+  ax2.clearRect(0, 0, 240, 150); ax2.globalCompositeOperation = 'lighter';
+  for (let k = 0; k < 3; k++) for (let x = 0; x < 240; x += 2) {
+    const y = 34 + k * 17 + 15 * Math.sin(x * 0.022 + t * 0.12 + k * 2) + 7 * Math.sin(x * 0.061 - t * 0.19 + k);
+    const a = 0.17 * Math.max(0, Math.sin(x * 0.035 + t * 0.16 + k * 1.9) * 0.6 + 0.5 + 0.25 * Math.sin(x * 0.21 + t * 0.5));
+    const col = ['70,235,190', '90,150,255', '190,110,240'][k];
+    const g = ax2.createLinearGradient(0, y - 34, 0, y + 6);
+    g.addColorStop(0, `rgba(${col},0)`); g.addColorStop(0.85, `rgba(${col},${a})`); g.addColorStop(1, `rgba(${col},0)`);
+    ax2.fillStyle = g; ax2.fillRect(x, y - 34, 2, 40);
+  }
+  bx.globalCompositeOperation = 'lighter';
+  bx.globalAlpha = ph.night; bx.drawImage(aur, 0, 0, W, H * 0.8); bx.globalAlpha = 1;
+  for (const s of twinkles) { // hafif atmosfer titreşimi
+    const a = Math.max(0, Math.sin(t * s.sp + s.ph) * Math.sin(t * s.sp * 0.37 + s.ph * 3));
+    bx.fillStyle = `rgba(${s.col},${a * 0.7 * s.dim * ph.night})`; bx.beginPath(); bx.arc(s.x + camShift(1.2), s.y, s.s * 1.1, 0, TAU); bx.fill();
+  }
+  // kayan yıldız
+  const cyc = (t + 5) % 9;
+  if (cyc < 1.1 && ph.night > 0.9) {
+    const n = Math.floor((t + 5) / 9), u = cyc / 1.1;
+    const x = W * (0.12 + ((n * 0.37) % 0.55)) + u * W * 0.28, y = H * (0.05 + ((n * 0.23) % 0.2)) + u * H * 0.14;
+    const g = bx.createLinearGradient(x, y, x - W * 0.09, y - H * 0.045);
+    g.addColorStop(0, `rgba(255,255,255,${Math.sin(u * Math.PI)})`); g.addColorStop(1, 'rgba(160,190,255,0)');
+    bx.strokeStyle = g; bx.lineWidth = 1.6; bx.beginPath(); bx.moveTo(x, y); bx.lineTo(x - W * 0.09, y - H * 0.045); bx.stroke();
+  }
+  bx.globalCompositeOperation = 'source-over';
+  const body = null; // ay ve güneş gizli; yalnızca gökyüzünün ışığı değişir
+  // bulutlar
+  const tint = ph.cloud.map(v => v | 0).join(',');
+  for (let i = 0; i < 6; i++) {
+    const x = ((i * 0.173 + t * 0.006) % 1.4 - 0.2) * W + camShift(1.1), y = H * (0.1 + 0.07 * ((i * 3) % 5));
+    const rr = Math.min(W, H) * (0.05 + 0.012 * (i % 3));
+    for (let k = 0; k < 7; k++) {
+      bx.save(); bx.translate(x + (k - 3) * rr * 0.75, y + Math.sin(k * 2.3 + i) * rr * 0.22); bx.scale(1.7, 0.7);
+      glowDot(bx, 0, 0, rr * (1.1 - Math.abs(k - 3) * 0.14), tint, 0.1 + 0.28 * ph.day); bx.restore();
+    }
+  }
+  drawHills(ph);
+  seaBody = body; seaPhase = ph;
+  bx.globalCompositeOperation = 'source-over';
+  glowDot(bx, W * 0.48, H * 0.44, Math.min(W, H) * 0.6, '70,120,230', (0.17 + 0.03 * Math.sin(t * 0.7)) * ph.night);
+  bloom.style.opacity = 0.55 - 0.4 * ph.day;
+  drawSea(t);
+  drawPads(t, ph);
+}
+function drawBloom() {
+  bl.clearRect(0, 0, bloom.width, bloom.height);
+  bl.drawImage(cv, 0, 0, bloom.width, bloom.height);
+}
+
+/* ---------- deniz: gökyüzünü dalgalı yüzeyde yansıtır ---------- */
+const sea = document.getElementById('sea');
+const sg = sea.getContext('webgl', { alpha: false, preserveDrawingBuffer: true });
+let seaBody = null, seaPhase = null;
+const seaProg = sg.createProgram();
+for (const [type, src] of [[sg.VERTEX_SHADER, 'attribute vec2 p; varying vec2 v; void main(){ v = vec2(p.x*0.5+0.5, 0.5-p.y*0.5); gl_Position = vec4(p,0.,1.); }'],
+[sg.FRAGMENT_SHADER, `
+precision highp float; varying vec2 v;
+uniform sampler2D uSky; uniform float uT, uHz, uAsp, uCam; uniform vec3 uDeep, uBodyCol; uniform vec2 uBody;
+float hash(vec2 p){ p = fract(p*vec2(123.34, 456.21)); p += dot(p, p+45.32); return fract(p.x*p.y); }
+float noise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+  return mix(mix(hash(i), hash(i+vec2(1,0)), f.x), mix(hash(i+vec2(0,1)), hash(i+vec2(1,1)), f.x), f.y); }
+float height(vec2 p, float far){
+  float h = 0., a = 1., k = 1.;
+  for (int i = 0; i < 5; i++) {
+    float fade = 1. - smoothstep(0.25, 1.0, k*far);           // uzaktaki ince dalgalar yumuşar
+    float dir = mod(float(i), 2.) * 2. - 1.;
+    h += a * fade * noise(p*k*vec2(0.75, 1.5) + vec2(dir*uT*0.22, uT*(0.35 + 0.08*float(i))) + float(i)*17.3);
+    a *= 0.52; k *= 2.03;
+  }
+  return h;
+}
+void main(){
+  float d = v.y;                       // 0: ufuk, 1: kıyı
+  float z = 1.0 / (d + 0.06);
+  vec2 p = vec2((v.x - 0.5 + uCam*(1.0 - 0.5*d)) * uAsp * z, z) * 3.2;
+  float far = z * z * 0.035, e = 0.04;
+  float h0 = height(p, far);
+  vec2 n = vec2(height(p + vec2(e,0.), far) - h0, height(p + vec2(0.,e), far) - h0) / e;
+  float below = d * (1. - uHz);
+  vec2 uv = vec2(v.x + n.x * (0.004 + 0.022*d), uHz - below - 0.004 + n.y * (0.008 + 0.075*d));
+  uv.y = min(uv.y, uHz - 0.003);
+  vec3 refl = texture2D(uSky, clamp(uv, 0.001, 0.999)).rgb;
+  float fres = mix(0.92, 0.34, pow(d, 0.6));
+  vec3 col = mix(uDeep, refl, fres);
+  col *= 1. + 0.16 * n.y;
+  // ay / güneş pırıltı yolu
+  float wd = 0.018 + 0.16 * d;
+  float dx = (v.x - uBody.x) * uAsp + n.x * 0.05;
+  float path = exp(-dx*dx / (wd*wd));
+  float glint = pow(max(0., 1. - abs(n.y - 0.35)*1.5), 6.) + pow(max(0., 1. - abs(n.y + n.x*0.5 - 0.7)*2.0), 8.);
+  col += uBodyCol * path * (glint * 0.85 + 0.10 * (1. - d));
+  col = mix(col, texture2D(uSky, vec2(v.x, uHz - 0.006)).rgb, (1. - smoothstep(0., 0.09, d)) * 0.55);  // ufuk pusu
+  gl_FragColor = vec4(col, 1.);
+}`]]) {
+  const o = sg.createShader(type); sg.shaderSource(o, src); sg.compileShader(o);
+  if (!sg.getShaderParameter(o, sg.COMPILE_STATUS)) console.error(sg.getShaderInfoLog(o));
+  sg.attachShader(seaProg, o);
+}
+sg.linkProgram(seaProg); sg.useProgram(seaProg);
+sg.bindBuffer(sg.ARRAY_BUFFER, sg.createBuffer());
+sg.bufferData(sg.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, -1, 1, 1, 1]), sg.STATIC_DRAW);
+const seaP = sg.getAttribLocation(seaProg, 'p'); sg.enableVertexAttribArray(seaP); sg.vertexAttribPointer(seaP, 2, sg.FLOAT, false, 0, 0);
+const seaU = {}; for (const n of ['uT', 'uCam', 'uHz', 'uAsp', 'uDeep', 'uBodyCol', 'uBody']) seaU[n] = sg.getUniformLocation(seaProg, n);
+sg.bindTexture(sg.TEXTURE_2D, sg.createTexture());
+for (const [k, val] of [[sg.TEXTURE_WRAP_S, sg.CLAMP_TO_EDGE], [sg.TEXTURE_WRAP_T, sg.CLAMP_TO_EDGE], [sg.TEXTURE_MIN_FILTER, sg.LINEAR], [sg.TEXTURE_MAG_FILTER, sg.LINEAR]]) sg.texParameteri(sg.TEXTURE_2D, k, val);
+const skyCopy = document.createElement('canvas'), skx = skyCopy.getContext('2d');
+let seaSize = '';
+function drawSea(t) {
+  const q = Math.min(DPR, 1.5), h = H - horizon, key = W + 'x' + H + 'x' + q;
+  if (key !== seaSize) {
+    seaSize = key; sea.style.top = horizon + 'px'; sea.style.height = h + 'px';
+    sea.width = Math.round(W * q); sea.height = Math.round(h * q);
+    skyCopy.width = Math.min(1024, W); skyCopy.height = Math.min(1024, H);
+    sg.viewport(0, 0, sea.width, sea.height);
+  }
+  skx.drawImage(bg, 0, 0, skyCopy.width, skyCopy.height);
+  sg.texImage2D(sg.TEXTURE_2D, 0, sg.RGB, sg.RGB, sg.UNSIGNED_BYTE, skyCopy);
+  const ph = seaPhase;
+  sg.uniform3fv(seaU.uDeep, ph.deep.map(v => v / 255)); sg.uniform1f(seaU.uCam, camAy * H * 0.5 / W);
+  sg.uniform1f(seaU.uT, t); sg.uniform1f(seaU.uHz, horizon / H); sg.uniform1f(seaU.uAsp, W / h * 0.35);
+  const b = seaBody;
+  sg.uniform2f(seaU.uBody, b ? b.x / W : -5, 0);
+  sg.uniform3fv(seaU.uBodyCol, b ? b.col.split(',').map(v => v / 255 * b.a) : [0, 0, 0]);
+  sg.drawArrays(sg.TRIANGLE_STRIP, 0, 4);
+}
+
+/* ---------- kelebekler ---------- */
+const BVS = `
+attribute vec3 aPos, aCol; attribute float aWing;
+uniform mat3 uR, uM; uniform vec3 uC; uniform float uF, uAsp, uPs, uFlap, uScale, uShift;
+varying vec4 vC;
+void main(){
+  vec3 p = aPos;
+  if (aWing > 0.5) {
+    float hind = aWing > 1.5 ? 0.86 : 1.0, ax = abs(p.x);
+    p.z += ax * sin(uFlap*hind); p.x *= cos(uFlap*hind);
+  }
+  vec3 piv = vec3(0.12, 0.0, -0.35);
+  vec3 q = uR * (uC + uM * (p * uScale) - piv) + piv;
+  float w = 6.0 - q.z;
+  gl_Position = vec4(q.x*uF/uAsp, (q.y + 0.22)*uF + uShift*w, (-q.z*0.15 - 0.002)*w, w);
+  gl_PointSize = uPs * 6.0 / w;
+  vC = vec4(aCol, 1.0);
+}`;
+const bp = gl.createProgram();
+gl.attachShader(bp, sh(gl.VERTEX_SHADER, BVS)); gl.attachShader(bp, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(bp);
+const bA = {}; for (const n of ['aPos', 'aCol', 'aWing']) bA[n] = gl.getAttribLocation(bp, n);
+const bU = {}; for (const n of ['uR', 'uM', 'uC', 'uF', 'uAsp', 'uPs', 'uFlap', 'uScale', 'uShift']) bU[n] = gl.getUniformLocation(bp, n);
+
+// kanat dış hatları (sağ taraf; x: yana, y: ileri)
+const FORE = [[0.03, 0.08], [0.28, 0.42], [0.62, 0.66], [0.92, 0.74], [1.0, 0.62], [0.90, 0.38], [0.80, 0.14], [0.66, 0.0], [0.36, -0.03], [0.03, 0.0]];
+const HIND = [[0.03, 0.01], [0.38, 0.0], [0.64, -0.10], [0.70, -0.30], [0.60, -0.50], [0.44, -0.60], [0.34, -0.76], [0.26, -0.62], [0.12, -0.46], [0.03, -0.16]];
+function inside(poly, x, y) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a[1] > y) !== (b[1] > y) && x < (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]) + a[0]) c = !c;
+  }
+  return c;
+}
+function edgeDist(poly, x, y) {
+  let d = 9;
+  for (let i = 1; i < poly.length; i++) { // gövdeye bitişik son kenar hariç
+    const a = poly[i - 1], b = poly[i], vx = b[0] - a[0], vy = b[1] - a[1];
+    const u = clamp(((x - a[0]) * vx + (y - a[1]) * vy) / (vx * vx + vy * vy));
+    d = Math.min(d, Math.hypot(x - a[0] - vx * u, y - a[1] - vy * u));
+  }
+  return d;
+}
+function makeButterfly(pal) {
+  const pts = [], lines = [];
+  const add = (arr, p, c, w) => arr.push(p[0], p[1], p[2], c[0], c[1], c[2], w);
+  [[FORE, 1, 2600], [HIND, 2, 1900]].forEach(([poly, id, count]) => {
+    const xs = poly.map(p => p[0]), ys = poly.map(p => p[1]);
+    let n = 0;
+    while (n < count) {
+      const x = rnd(Math.min(...xs), Math.max(...xs)), y = rnd(Math.min(...ys), Math.max(...ys));
+      if (!inside(poly, x, y)) continue; n++;
+      const e = edgeDist(poly, x, y), d = Math.hypot(x, y), ang = Math.atan2(y, x);
+      let c = mix3(pal.in, pal.mid, smooth(0.12, 0.55, d));
+      c = mix3(c, pal.out, smooth(0.5, 0.95, d));
+      const vein = Math.abs(Math.sin(ang * 8 + d * 1.5)) < 0.13 && d > 0.15;
+      if (vein) c = mix3(c, pal.edge, 0.75);
+      if (e < 0.075) c = pal.edge;
+      if (e > 0.022 && e < 0.052 && Math.sin((ang * 17) + d * 9) > 0.72) c = [1, 0.97, 0.9];
+      const s = rnd(0.85, 1.2) * (rand() < 0.04 ? 1.4 : 1);
+      const z = 0.05 * d * d;
+      for (const side of [-1, 1]) add(pts, [x * side, y, z], c.map(v => Math.min(1, v * s)), id);
+    }
+    for (let i = 1; i < poly.length; i++) for (const side of [-1, 1]) {
+      const a = poly[i - 1], b = poly[i];
+      for (const q of [a, b]) add(lines, [q[0] * side, q[1], 0.05 * (q[0] * q[0] + q[1] * q[1])], pal.rim, id);
+    }
+  });
+  for (let i = 0; i < 700; i++) {
+    const s = rnd(-1, 1), th = rnd(0, TAU), y = s * 0.34 - 0.08, r = 0.045 * Math.sqrt(1 - s * s) + 0.008;
+    add(pts, [Math.cos(th) * r, y, Math.sin(th) * r + 0.02], mix3([0.08, 0.06, 0.12], pal.rim, rand() * 0.35), 0);
+  }
+  for (const side of [-1, 1]) {
+    let prev = [0.02 * side, 0.25, 0.04];
+    for (let i = 1; i <= 10; i++) {
+      const u = i / 10, p = [side * (0.02 + 0.3 * u * u), 0.25 + 0.42 * u, 0.04 + 0.12 * u];
+      add(lines, prev, pal.rim, 0); add(lines, p, pal.rim, 0); prev = p;
+    }
+    for (let i = 0; i < 40; i++) add(pts, [prev[0] + rnd(-.02, .02), prev[1] + rnd(-.02, .02), prev[2]], [1, 0.9, 0.6], 0);
+  }
+  const mk = a => { const b = gl.createBuffer(); gl.bindBuffer(gl.ARRAY_BUFFER, b); gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(a), gl.STATIC_DRAW); return { b, n: a.length / 7 }; };
+  return { pts: mk(pts), lines: mk(lines) };
+}
+const PALS = [
+  { in: [1.0, 0.93, 0.45], mid: [1.0, 0.62, 0.08], out: [0.95, 0.28, 0.04], edge: [0.12, 0.05, 0.08], rim: [1.0, 0.82, 0.5] },  // kral
+  { in: [1.0, 0.85, 0.95], mid: [1.0, 0.40, 0.70], out: [0.62, 0.16, 0.72], edge: [0.20, 0.04, 0.24], rim: [1.0, 0.75, 0.92] }, // pembe
+  { in: [0.80, 1.0, 0.92], mid: [0.10, 0.92, 0.80], out: [0.05, 0.45, 0.70], edge: [0.02, 0.08, 0.18], rim: [0.7, 1.0, 0.95] }, // turkuaz
+  { in: [1.0, 1.0, 0.95], mid: [1.0, 0.90, 0.35], out: [0.96, 0.66, 0.12], edge: [0.22, 0.12, 0.04], rim: [1.0, 0.95, 0.7] },   // limon
+  { in: [1.0, 0.75, 0.55], mid: [0.95, 0.20, 0.25], out: [0.55, 0.03, 0.22], edge: [0.10, 0.02, 0.07], rim: [1.0, 0.65, 0.6] }, // kızıl
+];
+
+// önünde başka yaprak olmayan konma noktaları
+const open_ = perchCand.filter(c => !surfSamples.some(s => s[2] > c.p[2] + 0.05 && Math.hypot(s[0] - c.p[0], s[1] - c.p[1]) < 0.09));
+const perches = (open_.length > 20 ? open_ : perchCand).filter(c => c.p[1] < 1.4);
+
+// köşe: köke göre dalgalanma (yaprak gölgelendiricisiyle aynı)
+function flowJS(x, y, z, t) {
+  return [Math.sin(y * 1.9 + t * 0.55) + 0.6 * Math.sin(z * 3.1 + x * 1.3 + t * 0.37),
+    Math.sin(x * 2.2 + t * 0.47 + 1.7) + 0.6 * Math.sin(z * 2.7 - t * 0.41 + y * 0.9),
+    Math.sin(x * 2.9 + y * 1.1 + t * 0.43) + 0.6 * Math.sin(y * 2.5 - t * 0.52)];
+}
+function perchPos(c, t) {
+  const p = c.p, a = flowJS(p[0], p[1], p[2], t), b = flowJS(p[0] * 3.7 + 4, p[1] * 3.7 + 4, p[2] * 3.7 + 4, t * 1.9);
+  const k = smooth(-2.5, 0.6, p[1]);
+  return [0, 1, 2].map(q => p[q] + (0.045 * a[q] + 0.012 * b[q]) * k + (q === 2 ? 0.055 : 0));
+}
+function freePerch(self) {
+  let best = null, score = -1;
+  for (let i = 0; i < 40; i++) {
+    const c = perches[rand() * perches.length | 0];
+    let d = 3;
+    for (const o of flies) if (o !== self && o.to) d = Math.min(d, Math.hypot(o.to.p[0] - c.p[0], o.to.p[1] - c.p[1]));
+    const s = d + rand() * 0.15;
+    if (s > score) { score = s; best = c; }
+  }
+  return best;
+}
+const flies = [];
+function launch(f, fast) {
+  f.from = f.pos.slice(); f.to = freePerch(f); f.state = 'fly'; f.u = 0;
+  const d = Math.hypot(f.to.p[0] - f.from[0], f.to.p[1] - f.from[1]);
+  f.dur = (fast ? 3 : 4) + d * 1.3 + rand() * 1.5;
+  f.ctrl = [(f.from[0] + f.to.p[0]) / 2 + rnd(-1.1, 1.1), Math.max(f.from[1], f.to.p[1]) + rnd(0.3, 1.0), rnd(0.9, 1.7)];
+}
+for (let i = 0; i < 5; i++) {
+  const side = i % 2 ? 1 : -1;
+  const f = { model: makeButterfly(PALS[i]), size: [0.27, 0.23, 0.25, 0.20, 0.22][i], pos: [side * rnd(2.2, 3), rnd(-0.5, 1.6), 1], ph: rand() * TAU, flap: 0, fwd: [0, 1, 0], up: [0, 0, 1], to: null, state: 'fly' };
+  flies.push(f); launch(f, false);
+  if (i < 3) { f.pos = perchPos(f.to, 0); f.state = 'sit'; f.wait = 3 + i * 3; }
+  else f.dur += (i - 3) * 2;
+  const h = rnd(-0.7, 0.7); f.head = [Math.sin(h), Math.cos(h), 0];
+  if (f.state === 'sit') { f.up = norm([f.to.n[0] * 0.4, f.to.n[1] * 0.4 + 0.35, 1]); f.fwd = f.head.slice(); }
+}
+function updateFly(f, t, dt) {
+  let fwd, up, flap;
+  if (f.state === 'sit') {
+    f.wait -= dt; f.pos = perchPos(f.to, t);
+    fwd = f.head; up = norm([f.to.n[0] * 0.4, f.to.n[1] * 0.4 + 0.35, 1]);
+    flap = 0.12 + 1.05 * Math.pow(0.5 + 0.5 * Math.sin(t * 1.7 + f.ph), 3);
+    if (f.wait <= 0) launch(f, false);
+  } else {
+    f.u = Math.min(1, f.u + dt / f.dur);
+    const u = f.u * f.u * (3 - 2 * f.u), m = 1 - u, end = perchPos(f.to, t), env = Math.sin(Math.PI * f.u);
+    const prev = f.pos;
+    f.pos = [0, 1, 2].map(q => m * m * f.from[q] + 2 * m * u * f.ctrl[q] + u * u * end[q]);
+    f.pos[0] += 0.09 * env * Math.sin(t * 3.1 + f.ph); f.pos[1] += 0.08 * env * Math.sin(t * 5.3 + f.ph * 2);
+    const vx = f.pos[0] - prev[0], vy = f.pos[1] - prev[1];
+    fwd = norm([vx * 60, vy * 60 + 0.35, 0]); up = norm([0, 0.55, 0.83]);
+    if (f.u > 0.85) fwd = norm(mix3(fwd, f.head, smooth(0.85, 1, f.u)));
+    flap = 0.25 + 1.0 * Math.sin(t * 13 + f.ph);
+    if (f.u >= 1) { f.state = 'sit'; f.wait = 5 + rand() * 8; }
+  }
+  const k = 1 - Math.exp(-dt * 7);
+  f.fwd = norm(mix3(f.fwd, fwd, k)); f.up = norm(mix3(f.up, up, k));
+  f.flap += (flap - f.flap) * (f.state === 'sit' ? k : 1);
+}
+function drawButterflies(t, dt, R, asp) {
+  for (const n of Object.values(loc)) gl.disableVertexAttribArray(n);
+  gl.useProgram(bp);
+  gl.disable(gl.BLEND); gl.depthMask(true);
+  gl.uniformMatrix3fv(bU.uR, false, R);
+  gl.uniform1f(bU.uF, fitF(asp)); gl.uniform1f(bU.uShift, shiftY(asp)); gl.uniform1f(bU.uAsp, asp);
+  gl.uniform1f(bU.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
+  for (const f of flies) {
+    if (dt) updateFly(f, t, dt);
+    const d = f.fwd[0] * f.up[0] + f.fwd[1] * f.up[1] + f.fwd[2] * f.up[2];
+    const Y = norm([0, 1, 2].map(q => f.fwd[q] - f.up[q] * d)), X = cross(Y, f.up), Z = cross(X, Y);
+    gl.uniformMatrix3fv(bU.uM, false, [...X, ...Y, ...Z]);
+    gl.uniform3fv(bU.uC, f.pos); gl.uniform1f(bU.uFlap, f.flap); gl.uniform1f(bU.uScale, f.size);
+    for (const [o, mode] of [[f.model.pts, gl.POINTS], [f.model.lines, gl.LINES]]) {
+      gl.bindBuffer(gl.ARRAY_BUFFER, o.b);
+      for (const [n, size, off] of [['aPos', 3, 0], ['aCol', 3, 12], ['aWing', 1, 24]]) { gl.enableVertexAttribArray(bA[n]); gl.vertexAttribPointer(bA[n], size, gl.FLOAT, false, 28, off); }
+      gl.drawArrays(mode, 0, o.n);
+    }
+  }
+  for (const n of Object.values(bA)) gl.disableVertexAttribArray(n);
+  gl.useProgram(prog);
+}
+function project(p, R, asp) {
+  const v = [p[0] - 0.12, p[1], p[2] + 0.35], q = [0, 1, 2].map(i => R[i] * v[0] + R[3 + i] * v[1] + R[6 + i] * v[2] + [0.12, 0, -0.35][i]);
+  const w = 6 - q[2], F = fitF(asp);
+  return [(q[0] * F / asp / w + 1) * W / 2, (1 - (q[1] + 0.22) * F / w - shiftY(asp)) * H / 2];
+}
+
+/* ---------- ateş böcekleri, süzülen yapraklar, kanat tozu ---------- */
+const bugs = Array.from({ length: 46 }, () => ({ x: rand(), y: rnd(0.72, 1), ph: rnd(0, TAU), sp: rnd(0.3, 1), r: rnd(1, 2.4) }));
+let dust = [];
+function drawFx(t, dt, R, asp) {
+  fc.clearRect(0, 0, W, H);
+  fc.globalCompositeOperation = 'lighter';
+  for (const f of flies) if (dt && f.state === 'fly' && rand() < 0.5) {
+    const [x, y] = project(f.pos, R, asp);
+    const c = f.model && PALS[flies.indexOf(f)].rim.map(v => v * 255 | 0).join(',');
+    dust.push({ x: x + rnd(-6, 6), y: y + rnd(-6, 6), life: 1, c });
+  }
+  dust = dust.filter(d => (d.life -= dt * 0.7) > 0);
+  for (const d of dust) { d.y += dt * 14; glowDot(fc, d.x, d.y, 1.5 + d.life * 3, d.c, d.life * 0.7); }
+  for (const b of bugs) {
+    const x = b.x * W + Math.sin(t * b.sp * 0.5 + b.ph) * 45 + Math.sin(t * b.sp * 1.3) * 12;
+    const y = b.y * H + Math.cos(t * b.sp * 0.4 + b.ph * 2) * 30;
+    const a = (0.2 + 0.8 * Math.pow(0.5 + 0.5 * Math.sin(t * b.sp * 2 + b.ph), 2)) * (1 - dayness);
+    glowDot(fc, x, y, b.r * 6, '255,215,110', a * 0.45);
+    glowDot(fc, x, y, b.r * 1.6, '255,250,210', a);
+  }
+  fc.globalCompositeOperation = 'source-over';
+}
+addEventListener('pointerdown', () => { for (const f of flies) if (f.state === 'sit') { f.wait = rand() * 0.35; } });
+
+/* ---------- arka plandaki çiçekler ---------- */
+const GVS = `
+attribute vec3 aPos, aCol;
+uniform mat3 uR; uniform float uT, uF, uAsp, uPs, uS, uMir, uFlip, uHz, uAlpha, uPh;
+uniform vec3 uHaze; uniform vec2 uBase, uTone;
+varying vec4 vC;
+void main(){
+  vec3 rel = aPos - vec3(0.12, -2.5, -0.35);
+  rel.x = rel.x * uMir + sin(uT*0.7 + uPh + rel.y*0.8) * 0.035 * rel.y;   // hafif rüzgâr
+  vec3 q = uR * rel * uS;
+  float x = uBase.x + q.x * uF / uAsp / 6.0;
+  float up = q.y * uF / 6.0;
+  float y = uBase.y + up * uFlip;
+  if (uFlip < 0.0) x += sin(up*90.0 + uT*2.2 + uPh) * 0.006 * (1.0 + up*5.0); // sudaki yansıma kırılır
+  gl_Position = vec4(x, y, uHz - q.z*0.03, 1.0);
+  gl_PointSize = uPs;
+  vC = vec4(mix(aCol * uTone.x, uHaze, uTone.y), uAlpha);
+}`;
+const gp = gl.createProgram();
+gl.attachShader(gp, sh(gl.VERTEX_SHADER, GVS)); gl.attachShader(gp, sh(gl.FRAGMENT_SHADER, FS)); gl.linkProgram(gp);
+const gA = {}; for (const n of ['aPos', 'aCol']) gA[n] = gl.getAttribLocation(gp, n);
+const gU = {}; for (const n of ['uR', 'uT', 'uF', 'uAsp', 'uPs', 'uS', 'uMir', 'uFlip', 'uHz', 'uAlpha', 'uPh', 'uHaze', 'uBase', 'uTone']) gU[n] = gl.getUniformLocation(gp, n);
+// [ekranda yatay konum, suda derinlik, boyut, ayna]
+const GARDEN = [[0.035, 0.09, 0.28, 1], [0.965, 0.11, 0.30, -1], [0.23, 0.07, 0.27, -1], [0.77, 0.08, 0.29, 1], [0.12, 0.38, 0.45, -1], [0.88, 0.44, 0.50, 1]];
+function drawGarden(t, R, asp) {
+  const ph = seaPhase || { day: 0, warm: 0, night: 1 };
+  const haze = (ph.garden || [33, 38, 87]).map(v => v / 255);
+  const light = 0.72 + 0.28 * ph.day + 0.1 * ph.warm;
+  for (const n of Object.values(loc)) gl.disableVertexAttribArray(n);
+  gl.useProgram(gp);
+  for (const n of Object.values(gA)) gl.enableVertexAttribArray(n);
+  gl.uniformMatrix3fv(gU.uR, false, R); gl.uniform1f(gU.uT, t); gl.uniform1f(gU.uAsp, asp);
+  gl.uniform1f(gU.uF, fitF(asp)); gl.uniform3fv(gU.uHaze, haze);
+  const big = Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5);
+  GARDEN.forEach(([x, d0, s0, mir], i) => {
+    const d = d0 * (asp < 1 ? 0.6 : 1), s = s0 * (asp < 1 ? 0.62 : 1);
+    const sy = horizon + d * (H - horizon);
+    gl.uniform2f(gU.uBase, (x * W + camShift(0.9 - d)) / W * 2 - 1, 1 - sy / H * 2);
+    gl.uniform1f(gU.uS, s); gl.uniform1f(gU.uMir, mir); gl.uniform1f(gU.uPh, i * 2.1);
+    gl.uniform1f(gU.uHz, 0.9 - d * 0.9);
+    gl.uniform2f(gU.uTone, light, clamp(0.45 - d, 0, 0.28));
+    const step = s > 0.35 ? 3 : 4;
+    gl.uniform1f(gU.uPs, Math.max(1.9, big * s * Math.sqrt(step) * 1.15));
+    const flowers = () => {
+      gl.bindBuffer(gl.ARRAY_BUFFER, B.pts.b);
+      gl.vertexAttribPointer(gA.aPos, 3, gl.FLOAT, false, 44 * step, 0); gl.vertexAttribPointer(gA.aCol, 3, gl.FLOAT, false, 44 * step, 12);
+      gl.drawArrays(gl.POINTS, 0, Math.floor(B.pts.n / step));
+    };
+    // yansıma
+    gl.enable(gl.BLEND); gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
+    gl.uniform1f(gU.uFlip, -0.7); gl.uniform1f(gU.uAlpha, asp < 1 ? 0.14 : 0.2); flowers();
+    gl.disable(gl.BLEND); gl.depthMask(true);
+    gl.uniform1f(gU.uFlip, 1); gl.uniform1f(gU.uAlpha, 1); flowers();
+  });
+  for (const n of Object.values(gA)) gl.disableVertexAttribArray(n);
+  gl.useProgram(prog);
+}
+
+/* ---------- sapların dibinden çıkan yapraklar ---------- */
+const pads = document.getElementById('pads'), pc = pads.getContext('2d');
+const front = document.getElementById('front'), fr2 = front.getContext('2d');
+// sap dokusuyla aynı nokta nokta görünüm
+const grain = document.createElement('canvas'); grain.width = grain.height = 128;
+{ const g = grain.getContext('2d'); let q = 4321; const r = () => (q = (q * 16807) % 2147483647) / 2147483647;
+  for (let i = 0; i < 2400; i++) { g.fillStyle = ['rgba(120,190,60,0.5)', 'rgba(20,60,14,0.5)', 'rgba(80,150,40,0.45)'][i % 3]; g.fillRect(r() * 128, r() * 128, 1.6, 1.6); } }
+// [yana uzanım, tepe yüksekliği, uç yüksekliği, genişlik] (çiçek birimi)
+const BACK = [[-1.15, 0.55, 0.08, 0.13], [1.2, 0.62, 0.10, 0.13], [-0.72, 0.98, 0.50, 0.12], [0.78, 0.90, 0.40, 0.12], [-0.36, 1.12, 0.92, 0.095], [0.42, 1.20, 1.0, 0.095]];
+const FRONT = [[-0.82, 0.36, -0.03, 0.12], [0.88, 0.32, -0.04, 0.12], [-0.34, 0.42, 0.04, 0.10], [0.40, 0.46, 0.08, 0.10]];
+function blade(c, x, y, unit, spec, t, id, light, haze, hazeAmt, detail) {
+  const [dx, top, end, wid] = spec, sway = Math.sin(t * 0.8 + id * 1.9) * 0.025;
+  const p0 = [x + Math.sign(dx) * unit * 0.015, y], p1 = [x + dx * unit * 0.28, y - top * unit * 1.25], p2 = [x + (dx + sway) * unit, y - (end + sway * 0.6) * unit];
+  const L = [], R = [], M = [];
+  for (let k = 0; k <= 22; k++) {
+    const u = k / 22, m = 1 - u;
+    const px = m * m * p0[0] + 2 * m * u * p1[0] + u * u * p2[0], py = m * m * p0[1] + 2 * m * u * p1[1] + u * u * p2[1];
+    const tx = m * (p1[0] - p0[0]) + u * (p2[0] - p1[0]), ty = m * (p1[1] - p0[1]) + u * (p2[1] - p1[1]), l = Math.hypot(tx, ty) || 1;
+    const w = wid * unit * (0.24 * m + Math.sin(Math.PI * Math.pow(u, 0.85))) * 0.85;
+    L.push([px - ty / l * w, py + tx / l * w]); R.push([px + ty / l * w, py - tx / l * w]); M.push([px, py]);
+  }
+  const col = v => css(mix3(v.map(n => n * light), haze, hazeAmt));
+  const path = pts => { c.beginPath(); pts.forEach((p, k) => k ? c.lineTo(p[0], p[1]) : c.moveTo(p[0], p[1])); };
+  const g = c.createLinearGradient(p0[0], p0[1], p2[0], p1[1]);
+  g.addColorStop(0, col([34, 78, 20])); g.addColorStop(0.5, col([58, 122, 34])); g.addColorStop(1, col([96, 158, 56]));
+  c.fillStyle = g; path(L.concat(R.slice().reverse())); c.closePath(); c.fill();
+  c.fillStyle = col([22, 54, 18]); path(M.concat(R.slice().reverse())); c.closePath(); c.globalAlpha *= 0.45; c.fill(); c.globalAlpha /= 0.45; // katlanan yarı
+  if (detail) { c.save(); path(L.concat(R.slice().reverse())); c.closePath(); c.clip(); c.fillStyle = c.createPattern(grain, 'repeat'); c.globalAlpha *= 0.4 + 0.5 * Math.min(1, light); c.fillRect(x - unit * 1.5, y - unit * 1.5, unit * 3, unit * 1.8); c.restore(); }
+  c.lineCap = 'round'; c.lineWidth = Math.max(0.6, unit * 0.012); c.strokeStyle = col([104, 158, 64]); path(M.slice(2, 19)); c.stroke();
+  c.lineWidth = Math.max(0.5, unit * 0.006); c.strokeStyle = col([88, 140, 58]); path(L); c.stroke();
+}
+function waterContact(x, y, unit, t, seed) { // sapların suya girdiği yer: gölge ve halkalar
+  pc.save(); pc.translate(x, y); pc.scale(1, 0.2); glowDot(pc, 0, 0, unit * 0.9, '2,8,16', 0.6); pc.restore();
+  pc.lineWidth = 1;
+  for (let k = 0; k < 3; k++) {
+    const u = (t * 0.11 + k / 3 + seed * 0.17) % 1, r = unit * (0.15 + u * 1.3);
+    pc.strokeStyle = `rgba(190,215,255,${0.3 * (1 - u) * Math.min(1, u * 5)})`;
+    pc.beginPath(); pc.ellipse(x, y, r, r * 0.18, 0, 0, TAU); pc.stroke();
+  }
+}
+function reflectLeaves(x, y, unit, t, seed, light, haze, hazeAmt) {
+  pc.save(); pc.globalAlpha = 0.22; pc.translate(Math.sin(t * 2 + seed) * unit * 0.02, y * 1.6); pc.scale(1, -0.6);
+  BACK.forEach((spec, i) => blade(pc, x, y, unit, spec, t, i + seed, light, haze, hazeAmt, false));
+  pc.restore();
+}
+function drawPads(t, ph) {
+  for (const c of [pads, front]) if (c.width !== Math.round(W * DPR) || c.height !== Math.round(H * DPR)) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+  for (const c of [pc, fr2]) { c.setTransform(DPR, 0, 0, DPR, 0, 0); c.clearRect(0, 0, W, H); }
+  const asp = W / H, F = fitF(asp), unit = F * H / 12, tall = asp < 1;
+  const light = 0.6 + 0.4 * ph.day + 0.15 * ph.warm, haze = ph.garden;
+  GARDEN.forEach(([x, d0, s0], i) => {
+    const d = d0 * (tall ? 0.6 : 1), u = unit * s0 * (tall ? 0.62 : 1), hz = clamp(0.55 - d, 0, 0.4);
+    const gx = x * W + camShift(0.9 - d), gy = horizon + d * (H - horizon);
+    waterContact(gx, gy, u, t, i + 1); reflectLeaves(gx, gy, u, t, i + 1, light, haze, hz);
+    BACK.concat(FRONT).forEach((spec, k) => blade(pc, gx, gy, u, spec, t, k + i * 7, light, haze, hz, false));
+  });
+  // ana çiçek: arka yapraklar sapların ardında, ön yapraklar sapların önünde
+  const w0 = 6.35, x = W / 2 * (1 + 0.12 * F / asp / w0), y = H / 2 * (1 + 2.28 * F / w0 - shiftY(asp)), u = unit * 0.82;
+  waterContact(x, y, u, t, 0); reflectLeaves(x, y, u, t, 0, light, haze, 0);
+  BACK.forEach((spec, k) => blade(pc, x, y, u, spec, t, k, light, haze, 0, true));
+  FRONT.forEach((spec, k) => blade(fr2, x, y, u, spec, t, k + 11, light, haze, 0, true));
+}
+
 function frameLoop(now) {
   const dt = Math.min(0.05, (now - last) / 1000); last = now; if (!paused) t += dt;
   mouse.x += (mouse.tx - mouse.x) * 0.05; mouse.y += (mouse.ty - mouse.y) * 0.05;
-  const ay = Math.sin(t * 0.23) * 0.10 + mouse.x * 0.28, ax = Math.sin(t * 0.17 + 1) * 0.04 + mouse.y * 0.16;
+  const ay = Math.sin(t * 0.13) * 0.07 + Math.max(-1, Math.min(1, mouse.x)) * 0.15, ax = 0;
+  camAy = ay;
   const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
   // R = Rx * Ry  (column-major)
   const R = [cy, sx * sy, -cx * sy, 0, cx, sx, sy, -sx * cy, cx * cy];
@@ -331,19 +946,24 @@ function frameLoop(now) {
   gl.enable(gl.DEPTH_TEST); gl.depthFunc(gl.LEQUAL);
   gl.uniformMatrix3fv(U.uR, false, R);
   gl.uniform1f(U.uT, t); gl.uniform1f(U.uAsp, asp);
-  gl.uniform1f(U.uF, Math.min(6 / 2.0, 6 * asp / 1.8));
+  gl.uniform1f(U.uF, fitF(asp)); gl.uniform1f(gl.getUniformLocation(prog, 'uShift'), shiftY(asp));
   gl.uniform1f(U.uPs, Math.max(1.6, Math.min(cv.height, cv.width * 1.2) / 900 * 2.5));
   gl.uniform1f(U.uHair, 1.0 + 0.45 * Math.sin(t * 0.55));
 
+  drawGarden(t, R, asp);
   gl.disable(gl.BLEND); gl.depthMask(true);
   gl.uniform1f(U.uAlpha, 1); gl.uniform1f(U.uBias, 0);
   bind(B.pts); gl.drawArrays(gl.POINTS, 0, B.pts.n);
 
   gl.enable(gl.BLEND); gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA); gl.depthMask(false);
-  gl.uniform1f(U.uAlpha, 0.2);
+  gl.uniform1f(U.uAlpha, 0.12);
   bind(B.conn); gl.drawArrays(gl.LINES, 0, B.conn.n);
   gl.uniform1f(U.uAlpha, 0.7); gl.uniform1f(U.uBias, 0.004);
   bind(B.hair); gl.drawArrays(gl.LINES, 0, B.hair.n);
+  drawBackground(t);
+  drawButterflies(t, paused ? 0 : dt, R, asp);
+  drawBloom();
+  drawFx(t, paused ? 0 : dt, R, asp);
   requestAnimationFrame(frameLoop);
 }
 requestAnimationFrame(frameLoop);

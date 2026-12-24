@@ -2,18 +2,27 @@
 
 **Author:** [Alican Koçman](https://github.com/alicankocman)
 
-A browser-only WebGL piece: one HTML file, no frameworks, no build step. Procedural geometry builds a lily plant from thousands of points and hairline segments; a small vertex shader adds slow motion, ripple, and grain.
+A single-file browser scene: procedural blue lilies built from thousands of points and hairline segments, set on a moonlit lake with a full day–night sky cycle. No frameworks, no build step.
 
 ## What you see
 
-- Three open lilies with layered petals, gradients, and stamen detail
-- One wilted flower and one closed bud on shared stems
-- Leaves and connecting lines between nearby surface samples
-- Mouse or touch to rotate; **Space** to pause
+- **Hero lilies** in WebGL with petal shimmer, stamens, stems, and surface connection lines
+- **Sky & lake** — animated day/night palette, stars, aurora, clouds, hills, and rippled water reflections
+- **Garden** — distant lily copies along the shore, lily pads, ripples where stems meet the water
+- **Butterflies** — five species palettes; they perch on open petals and fly between landing spots
+- **Fireflies** at night and wing glitter while butterflies are in flight
+
+## Controls
+
+| Input | Effect |
+| ----- | ------ |
+| Move mouse / drag | Pan the view sideways |
+| Tap / click | Butterflies resting on petals take off sooner |
+| **Space** | Pause / resume time |
 
 ## Stack
 
-HTML5 canvas, CSS (full-viewport layout), JavaScript (scene generation), WebGL 1.0 (points and lines).
+HTML5 (layered canvases), CSS, JavaScript, WebGL 1.0 (lilies, butterflies, distant flowers), Canvas 2D (sky, pads, effects), and a small WebGL shader for the water surface.
 
 ## Run locally
 
@@ -41,14 +50,12 @@ All logic lives in `index.html`.
 | ---- | ------------- |
 | Layout seed | `_s` at the top of the script |
 | Flower placement | `F` in `buildScene()` |
-| Wilted flower / bud | `wilt`, `bud` in `buildScene()` |
-| Leaves | `addLeaf()` calls in `buildScene()` |
-| Colors | `C` |
-| Petal shape | `petalSurface()`, `petalOpts()` |
-| Stamens | `addStamens()` |
-| Density | point counts in `addPetal()`, `addLeaf()`, `addBud()`, `addStem()` |
-| Line web | connection loop in `buildScene()` |
-| Motion / shimmer | `flow()` in the vertex shader |
+| Day length & sky keys | `DAY_LEN`, `KEYS`, `phase()` |
+| Butterflies | `PALS`, `flies`, `makeButterfly()`, `drawButterflies()` |
+| Lake & horizon | `drawBackground()`, `drawSea()`, `horizon` |
+| Distant shore lilies | `GARDEN` array, `drawGarden()` |
+| Lily pads | `BACK`, `FRONT`, `drawPads()` |
+| Petal motion | `flow()` in the lily vertex shader |
 
 ## Files
 
